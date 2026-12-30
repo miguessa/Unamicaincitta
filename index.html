@@ -62,12 +62,6 @@ const text=screen.innerText.replace(/🔊[^\\n]*|🎙️[^\\n]*/g," ").trim();
 stopVoice();const utterance=new SpeechSynthesisUtterance(text);utterance.lang=LOCALES[s.lang];utterance.rate=.88;
 const voices=window.speechSynthesis.getVoices();const matched=voices.find(v=>v.lang.toLowerCase()===LOCALES[s.lang].toLowerCase())||voices.find(v=>v.lang.toLowerCase().startsWith(s.lang));if(matched)utterance.voice=matched;window.speechSynthesis.speak(utterance);
 }
-function countryMatch(phrase){
-const normalized=phrase.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
-let matched=COUNTRY_ALIASES[normalized];
-if(!matched)for(const [key,value] of Object.entries(COUNTRY_ALIASES)){if(normalized===key.normalize("NFD").replace(/[\u0300-\u036f]/g,"")||normalized.includes(key.normalize("NFD").replace(/[\u0300-\u036f]/g,""))) {matched=value;break}}
-return matched||null;
-}
 function countryVoice(){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!SR){window.alert(vl("micFail"));return}
@@ -77,10 +71,12 @@ recognition.onresult=e=>{
 const spoken=e.results[0][0].transcript;lastTranscript=spoken;
 const matched=countryMatch(spoken);const status=document.getElementById("voice-country-status");
 if(status){
-status.replaceChildren();status.append(node("span","",vl("heard")+spoken+" "));
-const confirm=node("button","back",vl("confirm"));
-confirm.onclick=()=>{s.country=matched||spoken;render()};
-status.append(confirm);
+status.replaceChildren();
+if(matched){
+status.append(node("span","",vl("heard")+countryLabel(matched)+" "));
+const confirm=node("button","back",vl("confirm"));confirm.type="button";
+confirm.onclick=()=>{s.country=matched;render()};status.append(confirm)
+}else{status.append(node("span","",vl("tryAgain")+" ("+spoken+")"))}
 }
 };
 recognition.onerror=()=>{const el=document.getElementById("voice-country-status");if(el)el.textContent=vl("tryAgain")};
@@ -88,7 +84,61 @@ recognition.start()
 }catch(e){window.alert(vl("micFail"))}
 }
 const languages=[["it","Italiano"],["es","Español"],["ar","العربية"],["zh","中文"],["bn","বাংলা"]];
-const countries=["🇨🇺 Cuba","🇵🇪 Perú","🇪🇬 مصر / Egitto","🇨🇳 中国 / Cina","🇧🇩 বাংলাদেশ / Bangladesh","🇲🇦 المغرب / Marocco","🇬🇲 Gambia","🇬🇳 Guinée / Guinea","🇺🇦 Україна / Ucraina","Altro / Other"];
+const ISO_REGIONS="AW AF AO AI AX AL AD AE AR AM AS AQ TF AG AU AT AZ BI BE BJ BQ BF BD BG BH BS BA BL BY BZ BM BO BR BB BN BT BV BW CF CA CC CH CL CN CI CM CD CG CK CO KM CV CR CU CW CX KY CY CZ DE DJ DM DK DO DZ EC EG ER EH ES EE ET FI FJ FK FR FO FM GA GB GE GG GH GI GN GP GM GW GQ GR GD GL GT GF GU GY HK HM HN HR HT HU ID IM IN IO IE IR IQ IS IL IT JM JE JO JP KZ KE KG KH KI KN KR KW LA LB LR LY LC LI LK LS LT LU LV MO MF MA MC MD MG MV MX MH MK ML MT MM ME MN MP MZ MR MS MQ MU MW MY YT NA NC NE NF NG NI NU NL NO NP NR NZ OM PK PA PN PE PH PW PG PL PR KP PT PY PS PF QA RE RO RU RW SA SD SN SG GS SH SJ SB SL SV SM SO PM RS SS ST SR SK SI SE SZ SX SC SY TC TD TG TH TJ TK TM TL TO TT TN TR TV TW TZ UG UA UM UY US UZ VA VC VE VG VI VN VU WF WS YE ZA ZM ZW".split(" ");
+const PRIORITY_REGIONS="EG BD GM GN TN PK MA SN CI ML NG UA AF IN LK CN PH PE EC CU BR CO DO AL RO SO SD ER ET SY IR IQ TR GH SL BF NE DZ LY".split(" ");
+const REGION_LANGS=["it","es","en","fr","ar","zh","bn"];
+const REGION_ALIASES={
+EG:["egitto","egypt","egipcio","egipcia","egiziano","egiziana","misr","masr","مصر","مصري","مصرية"],
+BD:["bangladesh","bangladeshi","bangladese","বাংলাদেশ","বাংলাদেশী","বাংলাদেশি"],
+GM:["gambia","gambian","gambiano","gambiana","gambie","gambien","gambienne"],
+GN:["guinea","guinée","guinea conakry","guinee conakry","guineano","guineana","guineen","guineenne"],
+TN:["tunisia","tunisie","tunecino","tunecina","tunisino","tunisina","tunisian","تونس","تونسي"],
+MA:["marocco","morocco","maroc","marruecos","marroqui","marocchino","marocchina","marocaine","marocain","المغرب","مغربي","مغربية"],
+PK:["pakistan","pakistano","pakistana","پاکستان","باكستان"],
+CN:["cina","china","chinese","chino","china","中国","中国人","cinese"],
+PE:["peru","perù","perú","peruviano","peruviana","peruano","peruana"],
+CU:["cuba","cubano","cubana","cubain","cuban"],
+UA:["ucraina","ukraine","ukraina","ukrainian","ucraino","ucraina","україна","украинa"],
+SN:["senegal","senegalese","senegalais","senegalaise","senegalés","senegalesa"],
+CI:["costa d avorio","cote d ivoire","côte d'ivoire","ivory coast","costa de marfil","ivoirien","ivoirienne"],
+NG:["nigeria","nigerian","nigeriano","nigeriana"],
+IN:["india","indian","indiano","indiana","भारत"],
+LK:["sri lanka","srilanka","srilankan"],
+PH:["filippine","philippines","filipinas","filippino","filippina","filipino","filipina"],
+AF:["afghanistan","afghano","afghana","afghan"],
+SO:["somalia","somalo","somala","somali"],
+ET:["etiopia","ethiopia","éthiopie","etiope"]
+};
+function normalCountry(x){return String(x||"").toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’'.,!?()[\]]/g," ").replace(/\s+/g," ").trim()}
+function regionName(code,locale=s.lang){
+ try{return new Intl.DisplayNames([LOCALES[locale]||"en"],{type:"region"}).of(code)||code}catch(e){return new Intl.DisplayNames(["en"],{type:"region"}).of(code)||code}
+}
+function countryFlag(code){return String.fromCodePoint(...[...code].map(x=>127397+x.charCodeAt(0)))}
+function countryLabel(code){return countryFlag(code)+" "+regionName(code)}
+function countryMatch(phrase){
+ const q=normalCountry(phrase); if(!q)return null;
+ const matches=[];
+ for(const code of ISO_REGIONS){
+   const names=[code,...(REGION_ALIASES[code]||[])];
+   REGION_LANGS.forEach(locale=>names.push(regionName(code,locale)));
+   const variants=new Set(names.map(normalCountry).filter(x=>x.length>1));
+   for(const name of variants){
+      if(q===name){matches.push({code,score:1000+name.length});break}
+      if(name.length>=4&&(" "+q+" ").includes(" "+name+" "))matches.push({code,score:name.length});
+   }
+ }
+ matches.sort((a,b)=>b.score-a.score);
+ return matches.length&&(matches.length===1||matches[0].score>matches[1].score)?matches[0].code:null;
+}
+function countryOptions(query){
+ const q=normalCountry(query);
+ const codes=q?ISO_REGIONS.filter(code=>{
+   const terms=[regionName(code),...REGION_LANGS.map(l=>regionName(code,l)),...(REGION_ALIASES[code]||[])];
+   return terms.some(n=>normalCountry(n).includes(q));
+ }).sort((a,b)=>Number(PRIORITY_REGIONS.includes(b))-Number(PRIORITY_REGIONS.includes(a))||regionName(a).localeCompare(regionName(b))):
+ [...PRIORITY_REGIONS,...ISO_REGIONS.filter(c=>!PRIORITY_REGIONS.includes(c)).sort((a,b)=>regionName(a).localeCompare(regionName(b)))];
+ return codes;
+}
 let s={step:0,lang:"it",age:"",country:"",gender:"",abc:"",mode:"",started:""};
 const root=document.getElementById("root"),screen=document.getElementById("screen"),bar=document.getElementById("bar"),footer=document.getElementById("footer");
 function tx(k){return (T[s.lang]||T.it)[k]||T.it[k]||k}
@@ -104,13 +154,21 @@ stopVoice();
 root.lang=s.lang;root.dir=s.lang==="ar"?"rtl":"ltr";document.documentElement.lang=s.lang;bar.style.width=((s.step+1)/6*100)+"%";footer.textContent=tx("foot");screen.replaceChildren();
 const listen=node("button","back",vl("listen"));listen.type="button";listen.style.marginBottom="18px";listen.onclick=speakScreen;screen.append(listen);
 if(s.step===0){heading(tx("hi"),tx("intro"));label(tx("language"));screen.append(grid(languages.map(([id,n])=>choice(n,id,s.lang,x=>s.lang=x))));navigation()}
-else if(s.step===1){heading(tx("about"),tx("aboutInfo"));label(tx("age"));screen.append(grid(["<14","14–17","18–24","25–34","35–49","50+"].map(v=>choice(v,v,s.age,x=>s.age=x))));label(tx("origin"));const sel=node("select");sel.setAttribute("aria-label",tx("origin"));const opt=node("option","",tx("choose"));opt.value="";sel.append(opt);countries.forEach(c=>{const o=node("option","",c);o.value=c;sel.append(o)});sel.value=s.country;sel.onchange=()=>s.country=sel.value;screen.append(sel);
-const voiceHelp=node("div","label",vl("voiceText"));screen.append(voiceHelp);
-const spokenInput=node("input");spokenInput.type="text";spokenInput.autocomplete="off";spokenInput.placeholder=vl("voiceText");spokenInput.setAttribute("aria-label",vl("voiceText"));spokenInput.style.cssText="width:100%;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)";
-spokenInput.onchange=()=>{if(spokenInput.value.trim())s.country=countryMatch(spokenInput.value)||spokenInput.value.trim()};
-screen.append(spokenInput);
+else if(s.step===1){heading(tx("about"),tx("aboutInfo"));label(tx("age"));screen.append(grid(["<14","14–17","18–24","25–34","35–49","50+"].map(v=>choice(v,v,s.age,x=>s.age=x))));label(tx("origin"));const countrySearch=node("input");countrySearch.type="search";countrySearch.placeholder=vl("voiceText");countrySearch.autocomplete="off";countrySearch.setAttribute("aria-label",tx("origin"));countrySearch.style.cssText="width:100%;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)";
+const sel=node("select");sel.setAttribute("aria-label",tx("origin"));sel.style.marginTop="10px";
+function refreshCountries(q){
+sel.replaceChildren();
+const opt=node("option","",tx("choose"));opt.value="";sel.append(opt);
+for(const code of countryOptions(q)){const o=node("option","",countryLabel(code));o.value=code;sel.append(o)}
+if(s.country&&ISO_REGIONS.includes(s.country)&&!Array.from(sel.options).some(o=>o.value===s.country)){const o=node("option","",countryLabel(s.country));o.value=s.country;sel.append(o)}
+sel.value=s.country||"";
+}
+countrySearch.oninput=()=>refreshCountries(countrySearch.value);
+countrySearch.onchange=()=>{const match=countryMatch(countrySearch.value);if(match){s.country=match;refreshCountries(countrySearch.value)}};
+sel.onchange=()=>{s.country=sel.value};
+refreshCountries("");screen.append(countrySearch,sel);
 const mic=node("button","back",vl("speak"));mic.type="button";mic.style.marginTop="10px";mic.onclick=countryVoice;screen.append(mic);
-const voiceStatus=node("div","notice");voiceStatus.id="voice-country-status";voiceStatus.setAttribute("role","status");voiceStatus.style.minHeight="0";voiceStatus.textContent="";screen.append(voiceStatus);
+const voiceStatus=node("div","notice");voiceStatus.id="voice-country-status";voiceStatus.setAttribute("role","status");voiceStatus.textContent="";screen.append(voiceStatus);
 label(tx("gender"));screen.append(grid([["female",tx("female")],["male",tx("male")],["other",tx("other")],["private",tx("private")]].map(([v,n])=>choice(n,v,s.gender,x=>s.gender=x))));navigation(true)}
 else if(s.step===2){heading(tx("abc"),"");screen.append(node("div","abc","A B C"));screen.append(grid([choice(tx("yes"),"yes",s.abc,x=>s.abc=x),choice(tx("no"),"no",s.abc,x=>s.abc=x)]));navigation()}
 else if(s.step===3){
