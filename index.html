@@ -53,7 +53,7 @@ es:{listen:"🔊 Escuchar esta pantalla",speak:"🎙️ Di el país",voiceText:"
 ar:{listen:"🔊 استمع إلى هذه الشاشة",speak:"🎙️ قل اسم البلد",voiceText:"أو اكتب اسم البلد أو أمْله",heard:"سمعت: ",confirm:"تأكيد البلد",listenFail:"الصوت غير متاح على هذا الجهاز.",micFail:"التعرف على الكلام غير متاح هنا. يمكنك الإملاء عبر لوحة المفاتيح أو اختيار بلد.",tryAgain:"لم أتعرف على البلد. حاول مجدداً أو اكتبه.",stop:"إيقاف الصوت"},
 zh:{listen:"🔊 朗读本页",speak:"🎙️ 说出国家名称",voiceText:"也可以输入或使用键盘听写",heard:"我听到的是：",confirm:"确认国家",listenFail:"本设备不支持朗读。",micFail:"这里无法使用语音识别。请使用键盘听写或选择国家。",tryAgain:"没有识别出来。请重试或输入。",stop:"停止朗读"},
 bn:{listen:"🔊 এই পাতাটি শুনুন",speak:"🎙️ দেশের নাম বলুন",voiceText:"অথবা দেশের নাম লিখুন বা কিবোর্ডে বলুন",heard:"শুনেছি: ",confirm:"দেশ নিশ্চিত করুন",listenFail:"এই যন্ত্রে লেখা শোনানো যাচ্ছে না।",micFail:"এখানে কণ্ঠস্বর শনাক্ত করা যাচ্ছে না। কিবোর্ডে ডিকটেশন ব্যবহার করুন বা দেশ বেছে নিন।",tryAgain:"বুঝতে পারিনি। আবার বলুন বা লিখুন।",stop:"শোনা বন্ধ করুন"}};
-let recognition=null,lastTranscript="";
+let recognition=null,micTimer=null;
 const vl=k=>VOICE_LABELS[s.lang][k];
 function stopVoice(){if("speechSynthesis" in window)window.speechSynthesis.cancel()}
 function speakText(text,lang,feedback){
@@ -68,31 +68,61 @@ function speakText(text,lang,feedback){
 }
 function showVoiceMessage(message){const el=document.getElementById("audio-message");if(el)el.textContent=message}
 function speakScreen(){
- const clone=screen.cloneNode(true);
- clone.querySelectorAll(".screen-audio,.audio-message,.voice-country-status,#voice-country-status").forEach(el=>el.remove());
- clone.querySelectorAll("select").forEach(el=>el.replaceWith(document.createTextNode(s.country?countryLabel(s.country):tx("noCountry"))));
- speakText(clone.innerText.trim(),s.lang,showVoiceMessage);
+ cancelCountryVoice();
+ const elements=screen.querySelectorAll("h1,h2,p,.label,.abc,li,button,a,input,select,#voice-country-status");
+ const parts=[];
+ for(const el of elements){
+ if(el.hidden||el.closest(".screen-audio,.audio-message")||el.closest("[hidden]"))continue;
+ if(el.tagName==="SELECT")parts.push(s.country?regionName(s.country):tx("noCountry"));
+ else if(el.tagName==="INPUT")parts.push(el.placeholder);
+ else if(el.id==="voice-country-status")parts.push(el.innerText.trim());
+ else if(!el.closest("#voice-country-status"))parts.push(el.innerText.trim());
+ }
+ speakText(parts.filter(Boolean).join(". "),s.lang,showVoiceMessage);
+}
+function countryStatus(text){
+ const el=document.getElementById("voice-country-status");if(el)el.textContent=text;
+}
+function setMicActive(active){
+ const mic=document.getElementById("country-mic"),cancel=document.getElementById("country-mic-cancel");
+ if(mic)mic.disabled=active;if(cancel)cancel.hidden=!active;
+}
+function cancelCountryVoice(message){
+ const current=recognition;recognition=null;
+ if(micTimer!==null){clearTimeout(micTimer);micTimer=null}
+ if(current){current.onresult=null;current.onerror=null;current.onend=null;current.onstart=null;try{current.abort()}catch(e){}}
+ setMicActive(false);
+ if(message)countryStatus(message);
 }
 function countryVoice(){
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(!SR){showVoiceMessage(vl("micFail"));speakText(vl("micFail"),s.lang,showVoiceMessage);return}
-stopVoice();
-try{if(recognition)recognition.abort();recognition=new SR();recognition.lang=LOCALES[s.lang];recognition.interimResults=false;recognition.maxAlternatives=3;
-recognition.onresult=e=>{
-const spoken=e.results[0][0].transcript;lastTranscript=spoken;
-const matched=countryMatch(spoken);const status=document.getElementById("voice-country-status");
-if(status){
-status.replaceChildren();
-if(matched){
-status.append(node("span","",vl("heard")+countryLabel(matched)+" "));
-const confirm=node("button","back",vl("confirm"));confirm.type="button";
-confirm.onclick=()=>{s.country=matched;render();speakText(tx("confirmed")+regionName(matched),s.lang,showVoiceMessage)};status.append(confirm);speakText(vl("heard")+regionName(matched)+". "+vl("confirm"),s.lang,showVoiceMessage)
-}else{status.append(node("span","",vl("tryAgain")));speakText(vl("tryAgain"),s.lang,showVoiceMessage)}
-}
-};
-recognition.onerror=()=>{const el=document.getElementById("voice-country-status");if(el){el.textContent=vl("tryAgain");speakText(vl("tryAgain"),s.lang,showVoiceMessage)}};
-recognition.start()
-}catch(e){showVoiceMessage(vl("micFail"))}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){countryStatus(tx("micUnavailable"));return}
+ if(recognition)return;
+ stopVoice();let attempt;
+ try{
+  attempt=new SR();recognition=attempt;attempt.lang=LOCALES[s.lang];attempt.interimResults=false;attempt.continuous=false;attempt.maxAlternatives=3;
+  const current=()=>recognition===attempt&&s.step===1;
+  attempt.onstart=()=>{if(current())countryStatus(tx("micListening"))};
+  attempt.onresult=e=>{
+   if(!current())return;
+   const result=e.results[e.resultIndex||0];let matched=null;
+   for(let i=0;i<Math.min(result.length,3);i++){matched=countryMatch(result[i].transcript);if(matched)break}
+   cancelCountryVoice();
+   const status=document.getElementById("voice-country-status");if(!status)return;
+   status.replaceChildren();
+   if(matched){
+    status.append(node("span","",vl("heard")+countryLabel(matched)+" "));
+    const confirm=node("button","back",vl("confirm"));confirm.type="button";
+    confirm.onclick=()=>{s.country=matched;render();speakText(tx("confirmed")+regionName(matched),s.lang,showVoiceMessage)};
+    status.append(confirm);speakText(vl("heard")+regionName(matched)+". "+vl("confirm"),s.lang,showVoiceMessage);
+   }else{countryStatus(tx("micNoResult"))}
+  };
+  attempt.onerror=e=>{if(current())cancelCountryVoice(e.error==="not-allowed"||e.error==="service-not-allowed"?tx("micDenied"):tx("micNoResult"))};
+  attempt.onend=()=>{if(current())cancelCountryVoice(tx("micNoResult"))};
+  setMicActive(true);countryStatus(tx("micStarting"));
+  micTimer=setTimeout(()=>{if(current())cancelCountryVoice(tx("micNoResult"))},12000);
+  attempt.start();
+ }catch(e){cancelCountryVoice(tx("micUnavailable"))}
 }
 const languages=[["es","Español"],["ar","العربية"],["zh","中文"],["bn","বাংলা"]];
 const LOCAL={
@@ -102,6 +132,13 @@ zh:{tag:"试用版 · 01",foot:"试用版：我们不保存你的回答。语音
 bn:{tag:"পরীক্ষামূলক · 01",foot:"পরীক্ষামূলক সংস্করণ: আমরা আপনার উত্তর সংরক্ষণ করি না। কণ্ঠস্বর শনাক্তকরণে ব্রাউজার বা ডিভাইসের সেবায় অডিও পাঠানো হতে পারে।",external:"এই সাইট ছেড়ে গেলে বাইরের পৃষ্ঠাটি অন্য ভাষায় থাকতে পারে।",videoQuery:"বাংলায় ইতালীয় ভাষা শেখা নতুনদের জন্য",micPrivacy:"মাইক্রোফোন ব্যবহার করলে আপনার ডিভাইস বা ব্রাউজারের কণ্ঠস্বর সেবা এই সাইটের বাইরে অডিও প্রক্রিয়া করতে পারে।",listenLanguage:"বাংলায় শুনুন",selectLanguage:"বাংলায় চালিয়ে যান",confirmed:"দেশ নিশ্চিত হয়েছে: ",speechMissing:"এই ভাষার কোনো কণ্ঠস্বর পাওয়া যাচ্ছে না।",noCountry:"কোনো দেশ বেছে নেওয়া হয়নি।"}
 };
 for(const [lang,strings] of Object.entries(LOCAL))Object.assign(T[lang],strings);
+const MIC={
+es:{micOptional:"El micrófono es opcional. Puedes elegir un país de la lista o continuar sin responder.",micStarting:"Si aparece una pregunta del navegador, permite o rechaza el micrófono. También puedes cancelar.",micListening:"Escuchando… di el nombre de tu país.",micDenied:"No se ha permitido el micrófono. Elige un país o continúa sin responder.",micNoResult:"No se ha reconocido el país. Puedes intentarlo de nuevo, elegirlo o continuar.",micUnavailable:"El micrófono no está disponible. Elige un país o continúa sin responder.",micCancel:"Cancelar micrófono"},
+ar:{micOptional:"الميكروفون اختياري. اختر بلداً من القائمة أو تابع دون إجابة.",micStarting:"إذا طلب المتصفح إذناً، اسمح باستعمال الميكروفون أو ارفض. يمكنك أيضاً الإلغاء.",micListening:"أستمع الآن… قل اسم بلدك.",micDenied:"لم يُسمح باستخدام الميكروفون. اختر بلداً أو تابع دون إجابة.",micNoResult:"لم أتعرف على البلد. حاول مجدداً أو اختره أو تابع.",micUnavailable:"الميكروفون غير متاح. اختر بلداً أو تابع دون إجابة.",micCancel:"إلغاء الميكروفون"},
+zh:{micOptional:"麦克风不是必需的。你可以从列表选择国家，也可以不回答直接继续。",micStarting:"如果浏览器询问权限，可以允许或拒绝麦克风，也可以取消。",micListening:"正在听… 请说出你的国家名称。",micDenied:"未获得麦克风权限。请选择国家或不回答直接继续。",micNoResult:"未识别出国家。可以重试、选择国家或直接继续。",micUnavailable:"麦克风不可用。请选择国家或直接继续。",micCancel:"取消麦克风"},
+bn:{micOptional:"মাইক্রোফোন ব্যবহার করা বাধ্যতামূলক নয়। তালিকা থেকে দেশ বেছে নিন অথবা উত্তর না দিয়েই এগিয়ে যান।",micStarting:"ব্রাউজার অনুমতি চাইলে মাইক্রোফোনের অনুমতি দিন বা প্রত্যাখ্যান করুন। বাতিলও করতে পারেন।",micListening:"শুনছি… আপনার দেশের নাম বলুন।",micDenied:"মাইক্রোফোনের অনুমতি দেওয়া হয়নি। দেশ বেছে নিন বা উত্তর না দিয়েই এগিয়ে যান।",micNoResult:"দেশটি চিনতে পারিনি। আবার চেষ্টা করুন, দেশ বেছে নিন বা এগিয়ে যান।",micUnavailable:"মাইক্রোফোন ব্যবহার করা যাচ্ছে না। দেশ বেছে নিন অথবা উত্তর না দিয়েই এগিয়ে যান।",micCancel:"মাইক্রোফোন বাতিল করুন"}
+};
+for(const [lang,strings] of Object.entries(MIC))Object.assign(T[lang],strings);
 const ISO_REGIONS="AW AF AO AI AX AL AD AE AR AM AS AQ TF AG AU AT AZ BI BE BJ BQ BF BD BG BH BS BA BL BY BZ BM BO BR BB BN BT BV BW CF CA CC CH CL CN CI CM CD CG CK CO KM CV CR CU CW CX KY CY CZ DE DJ DM DK DO DZ EC EG ER EH ES EE ET FI FJ FK FR FO FM GA GB GE GG GH GI GN GP GM GW GQ GR GD GL GT GF GU GY HK HM HN HR HT HU ID IM IN IO IE IR IQ IS IL IT JM JE JO JP KZ KE KG KH KI KN KR KW LA LB LR LY LC LI LK LS LT LU LV MO MF MA MC MD MG MV MX MH MK ML MT MM ME MN MP MZ MR MS MQ MU MW MY YT NA NC NE NF NG NI NU NL NO NP NR NZ OM PK PA PN PE PH PW PG PL PR KP PT PY PS PF QA RE RO RU RW SA SD SN SG GS SH SJ SB SL SV SM SO PM RS SS ST SR SK SI SE SZ SX SC SY TC TD TG TH TJ TK TM TL TO TT TN TR TV TW TZ UG UA UM UY US UZ VA VC VE VG VI VN VU WF WS YE ZA ZM ZW".split(" ");
 const PRIORITY_REGIONS="EG BD GM GN TN PK MA SN CI ML NG UA AF IN LK CN PH PE EC CU BR CO DO AL RO SO SD ER ET SY IR IQ TR GH SL BF NE DZ LY".split(" ");
 const REGION_LANGS=["it","es","en","fr","ar","zh","bn"];
@@ -128,25 +165,34 @@ SO:["somalia","somalo","somala","somali"],
 ET:["etiopia","ethiopia","éthiopie","etiope"]
 };
 function normalCountry(x){return String(x||"").toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’'.,!?()[\]]/g," ").replace(/\s+/g," ").trim()}
+const displayNamesCache=new Map(),regionNameCache=new Map();
 function regionName(code,locale=s.lang){
- try{return new Intl.DisplayNames([LOCALES[locale]||"en"],{type:"region"}).of(code)||code}catch(e){return new Intl.DisplayNames(["en"],{type:"region"}).of(code)||code}
+ const key=locale+":"+code;if(regionNameCache.has(key))return regionNameCache.get(key);
+ let names=displayNamesCache.get(locale);
+ if(!names){try{names=new Intl.DisplayNames([LOCALES[locale]||locale||"en"],{type:"region"})}catch(e){names=new Intl.DisplayNames(["en"],{type:"region"})}displayNamesCache.set(locale,names)}
+ const name=names.of(code)||code;regionNameCache.set(key,name);return name;
 }
 function countryFlag(code){return String.fromCodePoint(...[...code].map(x=>127397+x.charCodeAt(0)))}
 function countryLabel(code){return countryFlag(code)+" "+regionName(code)}
+let countryVariants;
 function countryMatch(phrase){
- const q=normalCountry(phrase); if(!q)return null;
- const matches=[];
- for(const code of ISO_REGIONS){
-   const names=[code,...(REGION_ALIASES[code]||[])];
-   REGION_LANGS.forEach(locale=>names.push(regionName(code,locale)));
-   const variants=new Set(names.map(normalCountry).filter(x=>x.length>1));
-   for(const name of variants){
-      if(q===name){matches.push({code,score:1000+name.length});break}
-      if(name.length>=4&&(" "+q+" ").includes(" "+name+" "))matches.push({code,score:name.length});
-   }
+ const q=normalCountry(phrase);if(!q)return null;
+ const chinese=q.replace(/^(?:我来自|我來自|我出生在|我是|我从|我從|来自|來自)/,"").replace(/(?:来的|來的|来|來|人)$/,"");
+ if(!countryVariants)countryVariants=ISO_REGIONS.map(code=>{
+  const names=[code,...(REGION_ALIASES[code]||[]),...REGION_LANGS.map(locale=>regionName(code,locale))];
+  return {code,variants:[...new Set(names.map(normalCountry).filter(x=>x.length>1))]};
+ });
+ const scores=[];
+ for(const {code,variants} of countryVariants){
+  let score=0;
+  for(const name of variants){
+   if(q===name||(chinese!==q&&/\p{Script=Han}/u.test(name)&&chinese===name))score=Math.max(score,1000+name.length);
+   else if((name.length>=4||(/[^\x00-\x7f]/.test(name)&&name.length>=3))&&(" "+q+" ").includes(" "+name+" "))score=Math.max(score,name.length);
+  }
+  if(score)scores.push({code,score});
  }
- matches.sort((a,b)=>b.score-a.score);
- return matches.length&&(matches.length===1||matches[0].score>matches[1].score)?matches[0].code:null;
+ scores.sort((a,b)=>b.score-a.score);
+ return scores.length&&(scores.length===1||scores[0].score>scores[1].score)?scores[0].code:null;
 }
 function countryOptions(query){
  const q=normalCountry(query);
@@ -168,7 +214,7 @@ function heading(title,lead){screen.append(node("h1","",title),node("p","",lead)
 function label(t){screen.append(node("div","label",t))}
 function navigation(skip){const e=node("div","actions");if(s.step>0){const back=node("button","back",tx("back"));back.onclick=()=>{s.step--;render()};e.append(back)}const next=node("button","next",tx("next")+" →");next.onclick=()=>{s.step++;render()};e.append(next);screen.append(e);if(skip){const b=node("button","skip",tx("skip"));b.onclick=()=>{s.step++;render()};screen.append(b)}}
 function render(){
-stopVoice();
+cancelCountryVoice();stopVoice();
 screen.replaceChildren();
 const tag=document.getElementById("tag");
 if(s.step===0){
@@ -187,9 +233,9 @@ if(s.step===0){
 }
 root.lang=s.lang;root.dir=s.lang==="ar"?"rtl":"ltr";document.documentElement.lang=s.lang;document.documentElement.dir=root.dir;document.title="Un’amica in città — "+tx("hi");bar.style.width=((s.step+1)/6*100)+"%";tag.hidden=false;tag.textContent=tx("tag");footer.hidden=false;footer.textContent=tx("foot");
 const listen=node("button","back screen-audio",vl("listen"));listen.type="button";listen.style.marginBottom="18px";listen.onclick=speakScreen;screen.append(listen);
-const stop=node("button","back screen-audio",vl("stop"));stop.type="button";stop.onclick=stopVoice;screen.append(stop);
+const stop=node("button","back screen-audio",vl("stop"));stop.type="button";stop.onclick=()=>{stopVoice();cancelCountryVoice(tx("micOptional"))};screen.append(stop);
 const message=node("div","audio-message","");message.id="audio-message";message.setAttribute("role","status");screen.append(message);
-if(s.step===1){heading(tx("about"),tx("aboutInfo"));label(tx("age"));screen.append(grid(["<14","14–17","18–24","25–34","35–49","50+"].map(v=>choice(v,v,s.age,x=>s.age=x))));label(tx("origin"));const countrySearch=node("input");countrySearch.type="search";countrySearch.placeholder=vl("voiceText");countrySearch.autocomplete="off";countrySearch.setAttribute("aria-label",tx("origin"));countrySearch.style.cssText="width:100%;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)";
+if(s.step===1){heading(tx("about"),tx("aboutInfo"));const skipTop=node("button","skip",tx("skip")+" →");skipTop.type="button";skipTop.onclick=()=>{s.step=2;render()};screen.append(skipTop);label(tx("age"));screen.append(grid(["<14","14–17","18–24","25–34","35–49","50+"].map(v=>choice(v,v,s.age,x=>s.age=x))));label(tx("origin"));const countrySearch=node("input");countrySearch.type="search";countrySearch.placeholder=vl("voiceText");countrySearch.autocomplete="off";countrySearch.setAttribute("aria-label",tx("origin"));countrySearch.style.cssText="width:100%;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)";
 const sel=node("select");sel.setAttribute("aria-label",tx("origin"));sel.style.marginTop="10px";
 function refreshCountries(q){
 sel.replaceChildren();
@@ -202,7 +248,7 @@ countrySearch.oninput=()=>refreshCountries(countrySearch.value);
 countrySearch.onchange=()=>{const match=countryMatch(countrySearch.value);if(match){s.country=match;refreshCountries(countrySearch.value)}};
 sel.onchange=()=>{s.country=sel.value};
 refreshCountries("");screen.append(countrySearch,sel);
-const mic=node("button","back",vl("speak"));mic.type="button";mic.style.marginTop="10px";mic.onclick=countryVoice;screen.append(node("p","notice",tx("micPrivacy")),mic);
+const mic=node("button","back",vl("speak"));mic.id="country-mic";mic.type="button";mic.style.marginTop="10px";mic.onclick=countryVoice;const micCancel=node("button","back",tx("micCancel"));micCancel.id="country-mic-cancel";micCancel.type="button";micCancel.hidden=true;micCancel.onclick=()=>cancelCountryVoice(tx("micOptional"));screen.append(node("p","",tx("micOptional")),node("p","notice",tx("micPrivacy")),mic,micCancel);
 const voiceStatus=node("div","notice");voiceStatus.id="voice-country-status";voiceStatus.setAttribute("role","status");voiceStatus.textContent="";screen.append(voiceStatus);
 label(tx("gender"));screen.append(grid([["female",tx("female")],["male",tx("male")],["other",tx("other")],["private",tx("private")]].map(([v,n])=>choice(n,v,s.gender,x=>s.gender=x))));navigation(true)}
 else if(s.step===2){heading(tx("abc"),"");screen.append(node("div","abc","A B C"));screen.append(grid([choice(tx("yes"),"yes",s.abc,x=>s.abc=x),choice(tx("no"),"no",s.abc,x=>s.abc=x)]));navigation()}
