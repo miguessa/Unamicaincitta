@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="it">
+<html lang="mul">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#faf8f3">
-<title>Un'amica in città — imparare l'italiano</title>
+<title>Un’amica in città</title>
 <style>
 :root{color-scheme:light;--bg:#faf8f3;--ink:#203331;--accent:#176558;--sub:#5e7470;--line:#d5e0dc;--soft:#eaf3ee}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Arial,sans-serif}
@@ -26,7 +26,7 @@ footer{font-size:12px;color:var(--sub);border-top:1px solid var(--line);margin-t
 :focus-visible{outline:3px solid orange;outline-offset:3px} [dir=rtl] .choice,[dir=rtl] p{text-align:right}
 </style>
 </head>
-<body><main id="root"><header><div class="brand"><span class="logo">✳</span>un’amica in città</div><span class="tag">PROVA · 01</span></header><div class="progress"><div class="bar" id="bar"></div></div><section id="screen"><h1>Vuoi imparare l'italiano?</h1><p>Ti aiutiamo a trovare un modo gratuito per cominciare.</p></section><footer id="footer">Prototipo. Nessun dato personale viene registrato o trasmesso.</footer></main>
+<body><main id="root"><header><div class="brand"><span class="logo">✳</span>un’amica in città</div><span class="tag" id="tag" hidden></span></header><div class="progress"><div class="bar" id="bar"></div></div><section id="screen"></section><footer id="footer" hidden></footer></main>
 <script>
 "use strict";
 const T={
@@ -54,17 +54,28 @@ ar:{listen:"🔊 استمع إلى هذه الشاشة",speak:"🎙️ قل اس
 zh:{listen:"🔊 朗读本页",speak:"🎙️ 说出国家名称",voiceText:"也可以输入或使用键盘听写",heard:"我听到的是：",confirm:"确认国家",listenFail:"本设备不支持朗读。",micFail:"这里无法使用语音识别。请使用键盘听写或选择国家。",tryAgain:"没有识别出来。请重试或输入。",stop:"停止朗读"},
 bn:{listen:"🔊 এই পাতাটি শুনুন",speak:"🎙️ দেশের নাম বলুন",voiceText:"অথবা দেশের নাম লিখুন বা কিবোর্ডে বলুন",heard:"শুনেছি: ",confirm:"দেশ নিশ্চিত করুন",listenFail:"এই যন্ত্রে লেখা শোনানো যাচ্ছে না।",micFail:"এখানে কণ্ঠস্বর শনাক্ত করা যাচ্ছে না। কিবোর্ডে ডিকটেশন ব্যবহার করুন বা দেশ বেছে নিন।",tryAgain:"বুঝতে পারিনি। আবার বলুন বা লিখুন।",stop:"শোনা বন্ধ করুন"}};
 let recognition=null,lastTranscript="";
-const vl=k=>VOICE_LABELS[s.lang][k]||VOICE_LABELS.it[k];
+const vl=k=>VOICE_LABELS[s.lang][k];
 function stopVoice(){if("speechSynthesis" in window)window.speechSynthesis.cancel()}
+function speakText(text,lang,feedback){
+ if(!("speechSynthesis" in window)){feedback(VOICE_LABELS[lang].listenFail);return}
+ stopVoice();
+ const voices=window.speechSynthesis.getVoices();
+ const matched=voices.find(v=>v.lang.toLowerCase()===LOCALES[lang].toLowerCase())||voices.find(v=>v.lang.toLowerCase().split("-")[0]===lang);
+ if(voices.length&&!matched){feedback(T[lang].speechMissing);return}
+ const utterance=new SpeechSynthesisUtterance(text);utterance.lang=LOCALES[lang];utterance.rate=.88;
+ if(matched)utterance.voice=matched;utterance.onerror=()=>feedback(T[lang].speechMissing);
+ window.speechSynthesis.speak(utterance);
+}
+function showVoiceMessage(message){const el=document.getElementById("audio-message");if(el)el.textContent=message}
 function speakScreen(){
-if(!("speechSynthesis" in window)){window.alert(vl("listenFail"));return}
-const text=screen.innerText.replace(/🔊[^\\n]*|🎙️[^\\n]*/g," ").trim();
-stopVoice();const utterance=new SpeechSynthesisUtterance(text);utterance.lang=LOCALES[s.lang];utterance.rate=.88;
-const voices=window.speechSynthesis.getVoices();const matched=voices.find(v=>v.lang.toLowerCase()===LOCALES[s.lang].toLowerCase())||voices.find(v=>v.lang.toLowerCase().startsWith(s.lang));if(matched)utterance.voice=matched;window.speechSynthesis.speak(utterance);
+ const clone=screen.cloneNode(true);
+ clone.querySelectorAll(".screen-audio,.audio-message,.voice-country-status,#voice-country-status").forEach(el=>el.remove());
+ clone.querySelectorAll("select").forEach(el=>el.replaceWith(document.createTextNode(s.country?countryLabel(s.country):tx("noCountry"))));
+ speakText(clone.innerText.trim(),s.lang,showVoiceMessage);
 }
 function countryVoice(){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(!SR){window.alert(vl("micFail"));return}
+if(!SR){showVoiceMessage(vl("micFail"));speakText(vl("micFail"),s.lang,showVoiceMessage);return}
 stopVoice();
 try{if(recognition)recognition.abort();recognition=new SR();recognition.lang=LOCALES[s.lang];recognition.interimResults=false;recognition.maxAlternatives=3;
 recognition.onresult=e=>{
@@ -75,15 +86,22 @@ status.replaceChildren();
 if(matched){
 status.append(node("span","",vl("heard")+countryLabel(matched)+" "));
 const confirm=node("button","back",vl("confirm"));confirm.type="button";
-confirm.onclick=()=>{s.country=matched;render()};status.append(confirm)
-}else{status.append(node("span","",vl("tryAgain")+" ("+spoken+")"))}
+confirm.onclick=()=>{s.country=matched;render();speakText(tx("confirmed")+regionName(matched),s.lang,showVoiceMessage)};status.append(confirm);speakText(vl("heard")+regionName(matched)+". "+vl("confirm"),s.lang,showVoiceMessage)
+}else{status.append(node("span","",vl("tryAgain")));speakText(vl("tryAgain"),s.lang,showVoiceMessage)}
 }
 };
-recognition.onerror=()=>{const el=document.getElementById("voice-country-status");if(el)el.textContent=vl("tryAgain")};
+recognition.onerror=()=>{const el=document.getElementById("voice-country-status");if(el){el.textContent=vl("tryAgain");speakText(vl("tryAgain"),s.lang,showVoiceMessage)}};
 recognition.start()
-}catch(e){window.alert(vl("micFail"))}
+}catch(e){showVoiceMessage(vl("micFail"))}
 }
-const languages=[["it","Italiano"],["es","Español"],["ar","العربية"],["zh","中文"],["bn","বাংলা"]];
+const languages=[["es","Español"],["ar","العربية"],["zh","中文"],["bn","বাংলা"]];
+const LOCAL={
+es:{tag:"PRUEBA · 01",foot:"Prototipo: no guardamos tus respuestas. El reconocimiento de voz puede enviar el audio al servicio de tu navegador o dispositivo.",external:"Al salir de este sitio, la página externa puede estar en otro idioma.",videoQuery:"italiano para principiantes en español",micPrivacy:"Si usas el micrófono, el servicio de voz de tu dispositivo o navegador puede procesar el audio fuera de este sitio.",listenLanguage:"Escuchar en español",selectLanguage:"Continuar en español",confirmed:"País confirmado: ",speechMissing:"No hay una voz disponible en este idioma.",noCountry:"No se ha seleccionado un país."},
+ar:{tag:"نسخة تجريبية · 01",foot:"نسخة تجريبية: لا نحفظ إجاباتك. قد ترسل ميزة التعرف على الكلام الصوت إلى خدمة المتصفح أو الجهاز.",external:"عند مغادرة هذا الموقع، قد تكون الصفحة الخارجية بلغة أخرى.",videoQuery:"تعلم اللغة الإيطالية للمبتدئين بالعربية",micPrivacy:"عند استخدام الميكروفون، قد تعالج خدمة الصوت في جهازك أو متصفحك الصوت خارج هذا الموقع.",listenLanguage:"استمع بالعربية",selectLanguage:"تابع بالعربية",confirmed:"تم تأكيد البلد: ",speechMissing:"لا يتوفر صوت بهذه اللغة.",noCountry:"لم يتم اختيار بلد."},
+zh:{tag:"试用版 · 01",foot:"试用版：我们不保存你的回答。语音识别可能会将音频发送至浏览器或设备的语音服务。",external:"离开本网站后，外部页面可能使用其他语言。",videoQuery:"中文讲解 意大利语 零基础 入门",micPrivacy:"使用麦克风时，设备或浏览器的语音服务可能在本网站之外处理音频。",listenLanguage:"用中文收听",selectLanguage:"使用中文继续",confirmed:"已确认国家：",speechMissing:"没有可用的此语言语音。",noCountry:"尚未选择国家。"},
+bn:{tag:"পরীক্ষামূলক · 01",foot:"পরীক্ষামূলক সংস্করণ: আমরা আপনার উত্তর সংরক্ষণ করি না। কণ্ঠস্বর শনাক্তকরণে ব্রাউজার বা ডিভাইসের সেবায় অডিও পাঠানো হতে পারে।",external:"এই সাইট ছেড়ে গেলে বাইরের পৃষ্ঠাটি অন্য ভাষায় থাকতে পারে।",videoQuery:"বাংলায় ইতালীয় ভাষা শেখা নতুনদের জন্য",micPrivacy:"মাইক্রোফোন ব্যবহার করলে আপনার ডিভাইস বা ব্রাউজারের কণ্ঠস্বর সেবা এই সাইটের বাইরে অডিও প্রক্রিয়া করতে পারে।",listenLanguage:"বাংলায় শুনুন",selectLanguage:"বাংলায় চালিয়ে যান",confirmed:"দেশ নিশ্চিত হয়েছে: ",speechMissing:"এই ভাষার কোনো কণ্ঠস্বর পাওয়া যাচ্ছে না।",noCountry:"কোনো দেশ বেছে নেওয়া হয়নি।"}
+};
+for(const [lang,strings] of Object.entries(LOCAL))Object.assign(T[lang],strings);
 const ISO_REGIONS="AW AF AO AI AX AL AD AE AR AM AS AQ TF AG AU AT AZ BI BE BJ BQ BF BD BG BH BS BA BL BY BZ BM BO BR BB BN BT BV BW CF CA CC CH CL CN CI CM CD CG CK CO KM CV CR CU CW CX KY CY CZ DE DJ DM DK DO DZ EC EG ER EH ES EE ET FI FJ FK FR FO FM GA GB GE GG GH GI GN GP GM GW GQ GR GD GL GT GF GU GY HK HM HN HR HT HU ID IM IN IO IE IR IQ IS IL IT JM JE JO JP KZ KE KG KH KI KN KR KW LA LB LR LY LC LI LK LS LT LU LV MO MF MA MC MD MG MV MX MH MK ML MT MM ME MN MP MZ MR MS MQ MU MW MY YT NA NC NE NF NG NI NU NL NO NP NR NZ OM PK PA PN PE PH PW PG PL PR KP PT PY PS PF QA RE RO RU RW SA SD SN SG GS SH SJ SB SL SV SM SO PM RS SS ST SR SK SI SE SZ SX SC SY TC TD TG TH TJ TK TM TL TO TT TN TR TV TW TZ UG UA UM UY US UZ VA VC VE VG VI VN VU WF WS YE ZA ZM ZW".split(" ");
 const PRIORITY_REGIONS="EG BD GM GN TN PK MA SN CI ML NG UA AF IN LK CN PH PE EC CU BR CO DO AL RO SO SD ER ET SY IR IQ TR GH SL BF NE DZ LY".split(" ");
 const REGION_LANGS=["it","es","en","fr","ar","zh","bn"];
@@ -139,9 +157,9 @@ function countryOptions(query){
  [...PRIORITY_REGIONS,...ISO_REGIONS.filter(c=>!PRIORITY_REGIONS.includes(c)).sort((a,b)=>regionName(a).localeCompare(regionName(b)))];
  return codes;
 }
-let s={step:0,lang:"it",age:"",country:"",gender:"",abc:"",mode:"",started:""};
+let s={step:0,lang:null,age:"",country:"",gender:"",abc:"",mode:"",started:""};
 const root=document.getElementById("root"),screen=document.getElementById("screen"),bar=document.getElementById("bar"),footer=document.getElementById("footer");
-function tx(k){return (T[s.lang]||T.it)[k]||T.it[k]||k}
+function tx(k){const val=T[s.lang]?.[k];if(val===undefined)throw Error("Missing translation: "+s.lang+"/"+k);return val}
 function node(tag,cls,txt){let e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 function add(parent,...els){els.forEach(e=>parent.append(e));return parent}
 function choice(label,value,selected,cb,sub){const b=node("button","choice");b.type="button";b.setAttribute("aria-pressed",String(selected===value));add(b,node("b","",label));if(sub)add(b,node("small","",sub));b.onclick=()=>{cb(value);render()};return b}
@@ -151,10 +169,27 @@ function label(t){screen.append(node("div","label",t))}
 function navigation(skip){const e=node("div","actions");if(s.step>0){const back=node("button","back",tx("back"));back.onclick=()=>{s.step--;render()};e.append(back)}const next=node("button","next",tx("next")+" →");next.onclick=()=>{s.step++;render()};e.append(next);screen.append(e);if(skip){const b=node("button","skip",tx("skip"));b.onclick=()=>{s.step++;render()};screen.append(b)}}
 function render(){
 stopVoice();
-root.lang=s.lang;root.dir=s.lang==="ar"?"rtl":"ltr";document.documentElement.lang=s.lang;bar.style.width=((s.step+1)/6*100)+"%";footer.textContent=tx("foot");screen.replaceChildren();
-const listen=node("button","back",vl("listen"));listen.type="button";listen.style.marginBottom="18px";listen.onclick=speakScreen;screen.append(listen);
-if(s.step===0){heading(tx("hi"),tx("intro"));label(tx("language"));screen.append(grid(languages.map(([id,n])=>choice(n,id,s.lang,x=>s.lang=x))));navigation()}
-else if(s.step===1){heading(tx("about"),tx("aboutInfo"));label(tx("age"));screen.append(grid(["<14","14–17","18–24","25–34","35–49","50+"].map(v=>choice(v,v,s.age,x=>s.age=x))));label(tx("origin"));const countrySearch=node("input");countrySearch.type="search";countrySearch.placeholder=vl("voiceText");countrySearch.autocomplete="off";countrySearch.setAttribute("aria-label",tx("origin"));countrySearch.style.cssText="width:100%;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)";
+screen.replaceChildren();
+const tag=document.getElementById("tag");
+if(s.step===0){
+ root.lang="mul";root.dir="ltr";document.documentElement.lang="mul";document.documentElement.dir="ltr";document.title="Un’amica in città";bar.style.width="0%";tag.hidden=true;footer.hidden=true;
+ for(const [id,n] of languages){
+  const c=node("div","panel");c.lang=id;c.dir=id==="ar"?"rtl":"ltr";
+  c.append(node("h2","",n),node("p","",T[id].hi+" "+T[id].intro));
+  const controls=node("div","actions");controls.style.marginTop="10px";
+  const hear=node("button","back","🔊");hear.type="button";hear.setAttribute("aria-label",T[id].listenLanguage);
+  const msg=node("p","audio-message","");msg.setAttribute("role","status");
+  hear.onclick=()=>speakText(T[id].hi+" "+T[id].intro+" "+T[id].selectLanguage,id,m=>msg.textContent=m);
+  const choose=node("button","next",T[id].selectLanguage+" →");choose.type="button";choose.onclick=()=>{s.lang=id;s.step=1;render()};
+  controls.append(hear,choose);c.append(controls,msg);screen.append(c);
+ }
+ return;
+}
+root.lang=s.lang;root.dir=s.lang==="ar"?"rtl":"ltr";document.documentElement.lang=s.lang;document.documentElement.dir=root.dir;document.title="Un’amica in città — "+tx("hi");bar.style.width=((s.step+1)/6*100)+"%";tag.hidden=false;tag.textContent=tx("tag");footer.hidden=false;footer.textContent=tx("foot");
+const listen=node("button","back screen-audio",vl("listen"));listen.type="button";listen.style.marginBottom="18px";listen.onclick=speakScreen;screen.append(listen);
+const stop=node("button","back screen-audio",vl("stop"));stop.type="button";stop.onclick=stopVoice;screen.append(stop);
+const message=node("div","audio-message","");message.id="audio-message";message.setAttribute("role","status");screen.append(message);
+if(s.step===1){heading(tx("about"),tx("aboutInfo"));label(tx("age"));screen.append(grid(["<14","14–17","18–24","25–34","35–49","50+"].map(v=>choice(v,v,s.age,x=>s.age=x))));label(tx("origin"));const countrySearch=node("input");countrySearch.type="search";countrySearch.placeholder=vl("voiceText");countrySearch.autocomplete="off";countrySearch.setAttribute("aria-label",tx("origin"));countrySearch.style.cssText="width:100%;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)";
 const sel=node("select");sel.setAttribute("aria-label",tx("origin"));sel.style.marginTop="10px";
 function refreshCountries(q){
 sel.replaceChildren();
@@ -167,7 +202,7 @@ countrySearch.oninput=()=>refreshCountries(countrySearch.value);
 countrySearch.onchange=()=>{const match=countryMatch(countrySearch.value);if(match){s.country=match;refreshCountries(countrySearch.value)}};
 sel.onchange=()=>{s.country=sel.value};
 refreshCountries("");screen.append(countrySearch,sel);
-const mic=node("button","back",vl("speak"));mic.type="button";mic.style.marginTop="10px";mic.onclick=countryVoice;screen.append(mic);
+const mic=node("button","back",vl("speak"));mic.type="button";mic.style.marginTop="10px";mic.onclick=countryVoice;screen.append(node("p","notice",tx("micPrivacy")),mic);
 const voiceStatus=node("div","notice");voiceStatus.id="voice-country-status";voiceStatus.setAttribute("role","status");voiceStatus.textContent="";screen.append(voiceStatus);
 label(tx("gender"));screen.append(grid([["female",tx("female")],["male",tx("male")],["other",tx("other")],["private",tx("private")]].map(([v,n])=>choice(n,v,s.gender,x=>s.gender=x))));navigation(true)}
 else if(s.step===2){heading(tx("abc"),"");screen.append(node("div","abc","A B C"));screen.append(grid([choice(tx("yes"),"yes",s.abc,x=>s.abc=x),choice(tx("no"),"no",s.abc,x=>s.abc=x)]));navigation()}
@@ -183,17 +218,17 @@ const b=node("button","back",tx("back"));b.onclick=()=>{s.step=2;render()};scree
 else if(s.step===4){
 heading(tx("guide"),tx("instructions"));
 const which=s.mode==="video"?"yt":s.mode==="class"?"schools":"duo";
-const url=which==="yt"?"https://www.youtube.com/results?search_query=italiano+per+stranieri+principianti":which==="schools"?"https://milano.italianostranieri.org/it":"https://www.duolingo.com/";
+const url=which==="yt"?"https://www.youtube.com/results?search_query="+encodeURIComponent(tx("videoQuery")):which==="schools"?"https://milano.italianostranieri.org/it":s.lang==="es"?"https://es.duolingo.com/course/it/es/Aprender-italiano":"https://www.duolingo.com/";
 const steps=s.mode==="video"?tx("stepsVideo"):s.mode==="class"?tx("stepsSchool"):tx("stepsApp");
 const c=node("div","panel");c.append(node("h2","",tx(which)));
 const ol=node("ol");ol.style.paddingInlineStart="22px";ol.style.lineHeight="1.8";steps.forEach(x=>ol.append(node("li","",x)));c.append(ol);
-const a=node("a","link",tx("open")+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";c.append(a);screen.append(c);
+const a=node("a","link",tx("open")+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";c.append(a,node("p","notice",tx("external")));screen.append(c);
 screen.append(node("div","notice",tx("warn")));
 label(tx("done"));screen.append(grid([choice(tx("started"),"yes",s.started,x=>s.started=x),choice(tx("notyet"),"no",s.started,x=>s.started=x)]));
 const controls=node("div","actions");const back=node("button","back",tx("retry"));back.onclick=()=>{s.step=3;render()};controls.append(back);
 const next=node("button","next",tx("next")+" →");next.onclick=()=>{s.step=5;render()};controls.append(next);screen.append(controls);
 }
-else{heading(tx("end"),tx("endInfo"));let b=node("button","next",tx("again"));b.onclick=()=>{s={step:0,lang:s.lang,age:"",country:"",gender:"",abc:"",mode:"",started:""};render()};screen.append(b)}
+else{heading(tx("end"),tx("endInfo"));let b=node("button","next",tx("again"));b.onclick=()=>{s={step:0,lang:null,age:"",country:"",gender:"",abc:"",mode:"",started:""};render()};screen.append(b)}
 }render();
 </script>
 </body></html>
