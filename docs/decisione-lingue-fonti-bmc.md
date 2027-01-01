@@ -41,3 +41,11 @@ In chat è stata presentata una **stima preliminare del 62,5%** per il biennio *
 ## Regola di aggiornamento
 
 La decisione sulle quattro lingue resta congelata fino a nuovi elementi sostanziali (dati ufficiali aggiornati o test utenti). Per il business plan citare il **62,5% soltanto come stima preliminare non validata**; mantenere URL, anno, geografia, denominatore, classificazione per cittadinanza, esclusioni e data di estrazione.
+
+## Limite da approfondire in una fase successiva
+
+La base statistica dei nuovi permessi di soggiorno **non intercetta tutti i flussi migratori in ingresso a Milano** (es. alcune situazioni di irregolarità, segmenti dei richiedenti protezione, cittadini UE, altri casi non rilevati dalla metrica). Questo **limite è deliberatamente rimandato** a un'analisi successiva del mercato/beneficiari potenziali e non modifica ora le quattro lingue dell'MVP. La misura del bacino servito non va descritta come copertura di *tutti* i migranti in arrivo.
+
+## Stato implementazione mock-up (1 gennaio 2027)
+
+La schermata iniziale del prototipo GitHub espone esclusivamente **العربية · Español · English · 中文**. Traduzioni dell'interfaccia, messaggi del microfono e sintesi vocale inglese sono stati aggiunti. Il bengalese non figura più fra le lingue selezionabili nell'MVP. Funzionamento vocale e customer journey completo ancora da validare su dispositivi reali.
