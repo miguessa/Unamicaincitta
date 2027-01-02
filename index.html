@@ -8,7 +8,7 @@
 :root{color-scheme:light;--bg:#faf8f3;--ink:#203331;--accent:#176558;--sub:#5e7470;--line:#d5e0dc;--soft:#eaf3ee}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Arial,sans-serif}
 main{width:min(100%,520px);min-height:100dvh;margin:auto;padding:26px 19px 48px}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px;gap:12px}
+header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:28px;gap:12px}.identity{min-width:0;flex:1}.project-purpose{font-size:13px;line-height:1.45;color:var(--sub);margin:8px 0 0;max-width:330px}
 .brand{font-weight:800;font-size:19px;letter-spacing:-.7px}.logo{background:var(--accent);color:white;border-radius:11px;padding:5px 10px;margin-right:8px}
 .tag{border:1px solid var(--line);border-radius:24px;padding:5px 10px;color:var(--sub);font-size:12px;white-space:nowrap}
 .progress{background:var(--line);height:5px;border-radius:20px;margin-bottom:32px;overflow:hidden}.bar{height:100%;width:20%;background:var(--accent);transition:width .15s}
@@ -26,7 +26,7 @@ footer{font-size:12px;color:var(--sub);border-top:1px solid var(--line);margin-t
 :focus-visible{outline:3px solid orange;outline-offset:3px} [dir=rtl] .choice,[dir=rtl] p{text-align:right}
 </style>
 </head>
-<body><main id="root"><header><div class="brand"><span class="logo">✳</span>un’amica in città</div><span class="tag" id="tag" hidden></span></header><div class="progress"><div class="bar" id="bar"></div></div><section id="screen"></section><footer id="footer" hidden></footer></main>
+<body><main id="root"><header><div class="identity"><div class="brand"><span class="logo">✳</span>un’amica in città</div><p class="project-purpose" lang="it">Un servizio gratuito che aiuta chi arriva a Milano a iniziare a imparare l’italiano.</p></div><span class="tag" id="tag" hidden></span></header><div class="progress"><div class="bar" id="bar"></div></div><section id="screen"></section><footer id="footer" hidden></footer></main>
 <script>
 "use strict";
 const T={
@@ -226,8 +226,8 @@ if(s.step===0){
   const controls=node("div","actions");controls.style.marginTop="10px";
   const hear=node("button","back","🔊");hear.type="button";hear.setAttribute("aria-label",T[id].listenLanguage);
   const msg=node("p","audio-message","");msg.setAttribute("role","status");
-  hear.onclick=()=>speakText(T[id].hi+" "+T[id].intro+" "+T[id].selectLanguage,id,m=>msg.textContent=m);
-  const choose=node("button","next",T[id].selectLanguage+" →");choose.type="button";choose.onclick=()=>{s.lang=id;s.step=1;render()};
+  hear.onclick=()=>speakText(T[id].hi+" "+T[id].intro+" "+T[id].next,id,m=>msg.textContent=m);
+  const choose=node("button","next",T[id].next+" →");choose.type="button";choose.onclick=()=>{s.lang=id;s.step=1;render()};
   controls.append(hear,choose);c.append(controls,msg);screen.append(c);
  }
  return;
