@@ -59,13 +59,15 @@ const vl=k=>VOICE_LABELS[s.lang][k];
 function stopVoice(){if("speechSynthesis" in window)window.speechSynthesis.cancel()}
 function speakText(text,lang,feedback){
  if(!("speechSynthesis" in window)){feedback(VOICE_LABELS[lang].listenFail);return}
- stopVoice();
- const voices=window.speechSynthesis.getVoices();
- const matched=voices.find(v=>v.lang.toLowerCase()===LOCALES[lang].toLowerCase())||voices.find(v=>v.lang.toLowerCase().split("-")[0]===lang);
- if(voices.length&&!matched){feedback(T[lang].speechMissing);return}
+ const synth=window.speechSynthesis;
+ stopVoice();feedback("");
+ const pick=()=>{const voices=synth.getVoices();return voices.find(v=>v.lang.toLowerCase()===LOCALES[lang].toLowerCase())||voices.find(v=>v.lang.toLowerCase().split("-")[0]===lang)||null};
+ const voice=pick();
  const utterance=new SpeechSynthesisUtterance(text);utterance.lang=LOCALES[lang];utterance.rate=.88;
- if(matched)utterance.voice=matched;utterance.onerror=()=>feedback(T[lang].speechMissing);
- window.speechSynthesis.speak(utterance);
+ // On iOS, voice lists may be populated after the first user gesture. Preserve that gesture.
+ if(voice)utterance.voice=voice;
+ utterance.onerror=()=>feedback(T[lang].speechMissing);
+ try{synth.speak(utterance)}catch(e){feedback(T[lang].speechMissing)}
 }
 function showVoiceMessage(message){const el=document.getElementById("audio-message");if(el)el.textContent=message}
 function speakScreen(){
